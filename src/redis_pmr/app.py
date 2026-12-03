@@ -2,26 +2,13 @@
 
 import asyncio
 import logging
-from dataclasses import dataclass
-
-from redis.exceptions import RedisError
 
 from redis_pmr.backoff import ExponentialBackoff
 from redis_pmr.buffer import CoalescingBuffer, TargetSet, merge_targets
-from redis_pmr.clients import create_client, redact_url
-from redis_pmr.config import NodeConfig, Settings
+from redis_pmr.clients import create_client
+from redis_pmr.config import Settings
 from redis_pmr.fetcher import Mutation, SnapshotFetcher
 from redis_pmr.identity import LocalIdentity, remote_nodes
-from redis_pmr.preflight import (
-    PreflightError,
-    ServerInfo,
-    check_min_version,
-    check_target,
-    fetch_server_info,
-    is_same_server,
-    missing_notify_flags,
-    read_notify_flags,
-)
 from redis_pmr.source import SourceListener
 from redis_pmr.target import TargetReplicator, TargetState
 
@@ -154,78 +141,4 @@ class Replicator:
             logger.info("stats: %s", self.stats_line())
 
 
-@dataclass(frozen=True, slots=True)
-class CheckResult:
-    """Outcome of checking one server."""
-
-    name: str
-    ok: bool
-    message: str
-
-
-async def _check_local(settings: Settings) -> tuple[CheckResult, ServerInfo | None]:
-    client = create_client(settings.local, settings, retry=False)
-
-    try:
-        info = await fetch_server_info(client)
-        check_min_version(info, settings.replication.min_version)
-        current = await read_notify_flags(client)
-    except (RedisError, OSError, PreflightError) as error:
-        return CheckResult("local", ok=False, message=str(error)), None
-    finally:
-        await client.aclose()
-
-    message = f"Redis {info.version_str}, notify-keyspace-events '{current}'"
-
-    if missing := missing_notify_flags(current):
-        fixable = settings.local.manage_notify_config
-        message += f", missing '{missing}'" + (" (will be set)" if fixable else "")
-        return CheckResult("local", ok=fixable, message=message), info
-
-    return CheckResult("local", ok=True, message=message), info
-
-
-async def _check_node(
-    settings: Settings, node: NodeConfig, local: ServerInfo | None
-) -> CheckResult:
-    name = node.name
-
-    if name == settings.node:
-        return CheckResult(name, ok=True, message="self (configured), skipped")
-
-    client = create_client(node, settings, retry=False)
-
-    try:
-        info = await fetch_server_info(client)
-    except (RedisError, OSError) as error:
-        message = f"unreachable ({redact_url(node.url)}): {error}"
-        return CheckResult(name, ok=False, message=message)
-    finally:
-        await client.aclose()
-
-    if local is not None and is_same_server(local, info):
-        return CheckResult(name, ok=True, message="self (detected by run_id), skipped")
-
-    try:
-        check_target(local, info, settings.replication.min_version)
-    except PreflightError as error:
-        return CheckResult(name, ok=False, message=str(error))
-
-    return CheckResult(name, ok=True, message=f"Redis {info.version_str}")
-
-
-async def run_check(settings: Settings) -> list[CheckResult]:
-    """Check the local server and all nodes without changing anything.
-
-    Returns:
-        One result for the local server followed by one per node.
-
-    """
-    local_result, local = await _check_local(settings)
-    node_results = await asyncio.gather(
-        *(_check_node(settings, node, local) for node in settings.nodes)
-    )
-    return [local_result, *node_results]
-
-
-__all__ = ["CheckResult", "Replicator", "TargetState", "run_check"]
+__all__ = ["Replicator", "TargetState"]

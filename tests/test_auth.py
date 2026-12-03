@@ -6,7 +6,8 @@ import pytest
 from pydantic import SecretStr
 from redis.asyncio import Redis
 
-from redis_pmr.app import Replicator, run_check
+from redis_pmr.app import Replicator
+from redis_pmr.preflight import run_check
 from redis_pmr.target import TargetState
 
 from .conftest import (

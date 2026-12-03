@@ -3,14 +3,14 @@
 import asyncio
 
 from redis_pmr.config import NodeConfig
-from redis_pmr.preflight import ServerInfo, is_same_server
+from redis_pmr.preflight import ServerInfo
 
 
 class LocalIdentity:
     """Holds the most recently seen :class:`ServerInfo` of the local server.
 
-    Targets wait for it before their first write and compare run ids to
-    detect that a configured node is actually the local server.
+    Targets wait for it before their first write and judge their node against
+    it (see :func:`redis_pmr.preflight.judge_target`).
     """
 
     def __init__(self) -> None:
@@ -39,15 +39,6 @@ class LocalIdentity:
             await self._known.wait()
 
         return self._info
-
-    def is_local(self, info: ServerInfo) -> bool:
-        """Check whether *info* describes the local server.
-
-        Returns:
-            True if the run ids match.
-
-        """
-        return self._info is not None and is_same_server(self._info, info)
 
 
 def remote_nodes(nodes: list[NodeConfig], self_name: str | None) -> list[NodeConfig]:

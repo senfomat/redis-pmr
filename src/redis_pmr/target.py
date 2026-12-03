@@ -14,7 +14,7 @@ from redis_pmr.clients import create_client, redact_url
 from redis_pmr.config import NodeConfig, Settings
 from redis_pmr.identity import LocalIdentity
 from redis_pmr.mutation_io import Mutation, write_mutations
-from redis_pmr.preflight import PreflightError, check_target, fetch_server_info
+from redis_pmr.preflight import PreflightError, Status, fetch_server_info, judge_target
 
 
 logger = logging.getLogger(__name__)
@@ -125,13 +125,19 @@ class TargetReplicator:
         local = await self._identity.wait()
         info = await fetch_server_info(client)
 
-        if self._identity.is_local(info):
+        verdict = judge_target(
+            local, info, minimum=self._settings.replication.min_version
+        )
+
+        if verdict.status is Status.SELF:
             self.state = TargetState.SELF
             self._buffer.clear()
-            logger.info("[%s] is the local server, not replicating to it", self.name)
+            logger.info("[%s] %s", self.name, verdict.message)
             return
 
-        check_target(local, info, self._settings.replication.min_version)
+        if not verdict.ok:
+            raise PreflightError(verdict.message)
+
         self.state = TargetState.ACTIVE
         self._backoff.reset()
         logger.info(

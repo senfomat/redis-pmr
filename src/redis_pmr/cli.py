@@ -9,9 +9,9 @@ from pathlib import Path
 import click
 from pydantic import ValidationError
 
-from redis_pmr.app import Replicator, run_check
+from redis_pmr.app import Replicator
 from redis_pmr.config import LogLevel, Settings, load_settings
-from redis_pmr.preflight import PreflightError
+from redis_pmr.preflight import PreflightError, run_check
 
 
 async def _main(settings: Settings, *, check: bool) -> int:

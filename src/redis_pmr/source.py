@@ -15,9 +15,11 @@ from redis_pmr.events import EventAction, classify
 from redis_pmr.identity import LocalIdentity
 from redis_pmr.preflight import (
     PreflightError,
-    check_min_version,
+    Status,
     ensure_notify_flags,
     fetch_server_info,
+    judge_local,
+    read_notify_flags,
 )
 
 
@@ -100,10 +102,20 @@ class SourceListener:
     async def _listen(self, client: Redis) -> None:
         replication = self._settings.replication
         info = await fetch_server_info(client)
-        check_min_version(info, replication.min_version)
-        flags = await ensure_notify_flags(
-            client, manage=self._settings.local.manage_notify_config
+        flags = await read_notify_flags(client)
+        verdict = judge_local(
+            info,
+            flags,
+            minimum=replication.min_version,
+            manage=self._settings.local.manage_notify_config,
         )
+
+        if not verdict.ok:
+            raise PreflightError(verdict.message)
+
+        if verdict.status is Status.FIXABLE:
+            flags = await ensure_notify_flags(client, flags)
+
         db = client_db(client)
 
         async with AsyncKeyspaceNotifications(client) as notifications:

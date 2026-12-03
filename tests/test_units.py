@@ -24,14 +24,10 @@ from redis_pmr.events import EventAction, classify
 from redis_pmr.identity import LocalIdentity, remote_nodes
 from redis_pmr.mutation_io import Mutation, echo_marker, echo_marker_ttl_ms
 from redis_pmr.preflight import (
-    PreflightError,
     ServerInfo,
-    check_min_version,
-    check_target,
-    expand_notify_flags,
-    is_rdb_compatible,
-    is_same_server,
-    missing_notify_flags,
+    Status,
+    judge_local,
+    judge_target,
 )
 from redis_pmr.target import TargetReplicator, TargetState
 
@@ -69,63 +65,65 @@ def test_classify(event: str, action: EventAction) -> None:
     assert classify(event) is action
 
 
+LOCAL = ServerInfo((8, 0, 0), "local")
+
+
 @pytest.mark.parametrize(
-    ("current", "missing"),
+    ("flags", "manage", "status"),
     [
-        ("", "Kg$lshzt"),
-        ("KEA", ""),
-        ("AK", ""),
-        ("Ex", "Kg$lshzt"),
-        ("Kg$", "lshzt"),
-        ("g$lshztKE", ""),
+        ("Kg$lshzt", False, Status.OK),
+        ("KEA", False, Status.OK),
+        ("AK", True, Status.OK),
+        ("g$lshztKE", False, Status.OK),
+        ("", True, Status.FIXABLE),
+        ("Ex", True, Status.FIXABLE),
+        ("Kg$", True, Status.FIXABLE),
+        ("Kg$", False, Status.REJECTED),
+        ("", False, Status.REJECTED),
     ],
 )
-def test_missing_notify_flags(current: str, missing: str) -> None:
-    assert missing_notify_flags(current) == missing
+def test_judge_local_flags(flags: str, *, manage: bool, status: Status) -> None:
+    verdict = judge_local(LOCAL, flags, minimum=(7, 0), manage=manage)
+    assert verdict.status is status
 
 
-def test_expand_notify_flags() -> None:
-    assert expand_notify_flags("AK") >= set("Kg$lshztdxea")
+def test_judge_local_messages_and_version() -> None:
+    fixable = judge_local(LOCAL, "Kg$", minimum=(7, 0), manage=True)
+    assert "missing 'lshzt' (will be set)" in fixable.message
+
+    disabled = judge_local(LOCAL, "", minimum=(7, 0), manage=False)
+    assert "manage_notify_config is disabled" in disabled.message
+
+    old = judge_local(ServerInfo((6, 2, 14), "x"), "AK", minimum=(7, 0), manage=True)
+    assert old.status is Status.REJECTED
+    assert "too old" in old.message
+
+
+def test_judge_target() -> None:
+    old = ServerInfo((7, 2, 0), "x")
+    same_minor = ServerInfo((8, 0, 9), "z")
+
+    assert judge_target(LOCAL, same_minor, minimum=(7, 0)).status is Status.OK
+    assert judge_target(None, old, minimum=(7, 0)).status is Status.OK
+
+    cannot_restore = judge_target(LOCAL, old, minimum=(7, 0))
+    assert cannot_restore.status is Status.REJECTED
+    assert "cannot RESTORE" in cannot_restore.message
+
+    too_old = judge_target(None, old, minimum=(8, 0))
+    assert too_old.status is Status.REJECTED
+    assert "too old" in too_old.message
+
+    same_run_id = ServerInfo((8, 0, 0), "local")
+    assert judge_target(LOCAL, same_run_id, minimum=(7, 0)).status is Status.SELF
+    # Unknown run ids never identify a server as ourselves.
+    unknown = ServerInfo((8, 0, 0), None)
+    assert judge_target(unknown, unknown, minimum=(7, 0)).status is Status.OK
 
 
 def test_versions() -> None:
     assert parse_version("8.10.2") == (8, 10, 2)
-    old = ServerInfo((6, 2, 14), "x")
-    new = ServerInfo((8, 10, 2), "y")
-
-    with pytest.raises(PreflightError):
-        check_min_version(old, (7, 0))
-
-    check_min_version(new, (7, 0))
-    assert is_rdb_compatible(old, new)
-    assert not is_rdb_compatible(new, old)
-    assert is_rdb_compatible(ServerInfo((8, 10, 0), None), ServerInfo((8, 10, 9), None))
     assert format_version((8, 10, 2)) == "8.10.2"
-
-
-def test_check_target() -> None:
-    old = ServerInfo((7, 2, 0), "x")
-    new = ServerInfo((8, 0, 0), "y")
-    check_target(old, new, (7, 0))
-    check_target(None, old, (7, 0))
-
-    with pytest.raises(PreflightError, match="cannot RESTORE"):
-        check_target(new, old, (7, 0))
-
-    with pytest.raises(PreflightError, match="too old"):
-        check_target(None, old, (8, 0))
-
-    assert is_same_server(old, ServerInfo((7, 2, 0), "x"))
-    assert not is_same_server(ServerInfo((8, 0), None), ServerInfo((8, 0), None))
-
-
-def test_identity() -> None:
-    identity = LocalIdentity()
-    assert not identity.is_local(ServerInfo((8, 0), "abc"))
-    identity.update(ServerInfo((8, 0), "abc"))
-    assert identity.is_local(ServerInfo((8, 0), "abc"))
-    assert not identity.is_local(ServerInfo((8, 0), "other"))
-    assert not identity.is_local(ServerInfo((8, 0), None))
 
 
 def test_merge_targets() -> None:

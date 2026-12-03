@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 from redis.asyncio import Redis
 
-from redis_pmr.app import run_check
 from redis_pmr.config import Settings
+from redis_pmr.preflight import run_check
 from redis_pmr.target import TargetState
 
 from .conftest import (
