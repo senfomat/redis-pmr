@@ -1,10 +1,13 @@
 """Exponential backoff with jitter for reconnect loops."""
 
 import asyncio
+import logging
 import random
 
 from redis_pmr.config import BackoffConfig
 
+
+logger = logging.getLogger(__name__)
 
 _JITTER = random.SystemRandom()
 
@@ -39,6 +42,27 @@ class ExponentialBackoff:
     async def sleep(self) -> None:
         """Sleep for the next delay."""
         await asyncio.sleep(self.next_delay())
+
+    async def retry_after(
+        self, error: Exception, subject: str, *, loud: bool = False
+    ) -> None:
+        """Log a failed connection attempt, then sleep the next delay.
+
+        The first failure after a reset is a warning, later ones only debug
+        noise, so an unreachable server does not flood the log.
+
+        Args:
+            error: The failure.
+            subject: Who failed, e.g. ``local server`` or ``[b]``.
+            loud: Force a warning, e.g. when a working connection just broke.
+
+        """
+        if loud or self._attempt == 0:
+            logger.warning("%s connection problem: %s", subject, error)
+        else:
+            logger.debug("%s still unreachable: %s", subject, error)
+
+        await self.sleep()
 
     def reset(self) -> None:
         """Start over with the initial delay."""

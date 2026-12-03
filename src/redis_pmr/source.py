@@ -90,12 +90,7 @@ class SourceListener:
                 logger.error("local server: %s", error)  # ruff: ignore[error-instead-of-exception]
                 await asyncio.sleep(self._settings.backoff.maximum)
             except (RedisError, OSError) as error:
-                if self._backoff.attempt == 0:
-                    logger.warning("local server connection problem: %s", error)
-                else:
-                    logger.debug("local server still unreachable: %s", error)
-
-                await self._backoff.sleep()
+                await self._backoff.retry_after(error, "local server")
             finally:
                 await client.aclose()
 

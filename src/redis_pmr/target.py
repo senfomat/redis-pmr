@@ -111,13 +111,9 @@ class TargetReplicator:
                 logger.error("[%s] %s", self.name, error)  # ruff: ignore[error-instead-of-exception]
                 await asyncio.sleep(self._settings.backoff.maximum)
             except (RedisError, OSError) as error:
-                if self.state is TargetState.ACTIVE or self._backoff.attempt == 0:
-                    logger.warning("[%s] connection problem: %s", self.name, error)
-                else:
-                    logger.debug("[%s] still unreachable: %s", self.name, error)
-
+                loud = self.state is TargetState.ACTIVE
                 self.state = TargetState.CONNECTING
-                await self._backoff.sleep()
+                await self._backoff.retry_after(error, f"[{self.name}]", loud=loud)
             finally:
                 await client.aclose()
 

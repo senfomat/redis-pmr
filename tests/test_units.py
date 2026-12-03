@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import operator
 from pathlib import Path
 
@@ -119,6 +120,29 @@ def test_judge_target() -> None:
     # Unknown run ids never identify a server as ourselves.
     unknown = ServerInfo((8, 0, 0), None)
     assert judge_target(unknown, unknown, minimum=(7, 0)).status is Status.OK
+
+
+async def test_retry_after_logs_first_failure_loudly(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    backoff = ExponentialBackoff(BackoffConfig(initial=0.001, maximum=0.001))
+    caplog.set_level(logging.DEBUG, logger="redis_pmr.backoff")
+    error = OSError("down")
+
+    await backoff.retry_after(error, "[b]")
+    await backoff.retry_after(error, "[b]")
+    await backoff.retry_after(error, "[b]", loud=True)
+
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (logging.WARNING, "[b] connection problem: down"),
+        (logging.DEBUG, "[b] still unreachable: down"),
+        (logging.WARNING, "[b] connection problem: down"),
+    ]
+    assert backoff.attempt == 3
+
+    backoff.reset()
+    await backoff.retry_after(error, "x")
+    assert caplog.records[-1].levelno == logging.WARNING
 
 
 def test_versions() -> None:
