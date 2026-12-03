@@ -1,0 +1,9 @@
+# Glossary
+
+**Mutation**: The state of one key to apply on a target: a DUMP payload plus absolute expiry, or a deletion.
+
+**Mutation transfer**: Reading Mutations from the local server and writing them to a target. Owned by `mutation_io`, because both halves share the echo protocol.
+
+**Echo**: A deletion on a node that was itself written by another redis-pmr. Replicating it back would ping-pong and could delete a newer value.
+
+**Echo marker**: A short-lived key (`echo_marker_prefix` + key) set before a replicated `DEL` on a target. The target's snapshot of that key consumes it and classifies the deletion as an Echo instead of replicating it.

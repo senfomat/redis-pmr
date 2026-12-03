@@ -169,20 +169,6 @@ class ReplicationConfig(_Model):
 
         return self
 
-    def echo_marker(self, key: str) -> str:
-        """Name the marker key that flags a DEL of *key* as written by redis-pmr.
-
-        Returns:
-            The marker key.
-
-        """
-        return f"{self.echo_marker_prefix}{key}"
-
-    @property
-    def echo_marker_ttl_ms(self) -> int:
-        """The marker lifetime in milliseconds."""
-        return max(1, int(self.echo_marker_ttl * 1000))
-
     @property
     def min_version(self) -> tuple[int, ...]:
         """The minimum server version as a tuple."""

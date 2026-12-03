@@ -21,8 +21,8 @@ from redis_pmr.config import (
     url_has_credentials,
 )
 from redis_pmr.events import EventAction, classify
-from redis_pmr.fetcher import Mutation
 from redis_pmr.identity import LocalIdentity, remote_nodes
+from redis_pmr.mutation_io import Mutation, echo_marker, echo_marker_ttl_ms
 from redis_pmr.preflight import (
     PreflightError,
     ServerInfo,
@@ -259,8 +259,8 @@ def test_settings_validation(tmp_path: Path) -> None:
 
     path.write_text(CONFIG.replace('["test:*"]', '["session:*", "lock:?"]'))
     settings = load_settings(path)
-    assert settings.replication.echo_marker("session:1") == "pmr:echo:session:1"
-    assert settings.replication.echo_marker_ttl_ms == 10_000
+    assert echo_marker(settings.replication, "session:1") == "pmr:echo:session:1"
+    assert echo_marker_ttl_ms(settings.replication) == 10_000
 
 
 @pytest.mark.parametrize(

@@ -5,7 +5,6 @@ import logging
 from collections.abc import Callable
 from enum import StrEnum
 
-from redis import exceptions as redis_errors
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
@@ -13,8 +12,8 @@ from redis_pmr.backoff import ExponentialBackoff
 from redis_pmr.buffer import CoalescingBuffer
 from redis_pmr.clients import create_client, redact_url
 from redis_pmr.config import NodeConfig, Settings
-from redis_pmr.fetcher import Mutation
 from redis_pmr.identity import LocalIdentity
+from redis_pmr.mutation_io import Mutation, write_mutations
 from redis_pmr.preflight import PreflightError, check_target, fetch_server_info
 
 
@@ -168,42 +167,11 @@ class TargetReplicator:
                 self._request_reconcile(self.name)
 
     async def _apply(self, client: Redis, mutations: list[Mutation]) -> None:
-        replication = self._settings.replication
+        # Connection-level failures raise and requeue the whole batch.
+        outcomes = await write_mutations(client, mutations, self._settings.replication)
 
-        # Two commands per mutation. A DEL raises a "del" event on the target,
-        # which its own redis-pmr would replicate back (possibly deleting a
-        # newer value); the marker set right before tells it to skip that echo.
-        # RESTORE raises no replicated event, so it drops a stale marker instead.
-        async with client.pipeline(transaction=False) as pipe:
-            for mutation in mutations:
-                marker = replication.echo_marker(mutation.key)
-
-                if mutation.payload is None:
-                    pipe.set(marker, b"1", px=replication.echo_marker_ttl_ms)
-                    pipe.delete(mutation.key)
-                else:
-                    pipe.delete(marker)
-                    pipe.restore(
-                        mutation.key,
-                        mutation.expire_at_ms,
-                        mutation.payload,
-                        replace=True,
-                        absttl=True,
-                    )
-
-            results = await pipe.execute(raise_on_error=False)
-
-        # Connection-level failures must requeue the whole batch.
-        for result in results:
-            if isinstance(
-                result, (redis_errors.ConnectionError, redis_errors.TimeoutError)
-            ):
-                raise result
-
-        for index, mutation in enumerate(mutations):
-            pair = results[2 * index : 2 * index + 2]
-
-            if error := next((r for r in pair if isinstance(r, Exception)), None):
+        for mutation, error in zip(mutations, outcomes, strict=True):
+            if error is not None:
                 self.errors += 1
                 logger.error(
                     "[%s] replicating key '%s' failed: %s",
