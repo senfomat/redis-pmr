@@ -1,13 +1,14 @@
 import asyncio
 import logging
 import operator
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from redis_pmr.backoff import ExponentialBackoff
-from redis_pmr.buffer import CoalescingBuffer, merge_targets
+from redis_pmr.buffer import CoalescingBuffer, TargetSet, merge_targets
 from redis_pmr.clients import client_db, create_client, redact_url
 from redis_pmr.config import (
     BackoffConfig,
@@ -30,6 +31,7 @@ from redis_pmr.preflight import (
     judge_local,
     judge_target,
 )
+from redis_pmr.reconcile import Reconciler
 from redis_pmr.target import TargetReplicator, TargetState
 
 
@@ -238,6 +240,44 @@ async def test_overflow_reconcile_while_connected(tmp_path: Path) -> None:
     task.cancel()
     assert requested == ["b"]
     assert target.pending == 0
+
+
+class FlakyScanClient:
+    """Fails its first SCAN, then yields one key and a non-UTF-8 key."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def scan_iter(self, **_kwargs: object) -> AsyncIterator[bytes]:
+        self.calls += 1
+
+        if self.calls == 1:
+            msg = "down"
+            raise OSError(msg)
+
+        yield b"test:1"
+        yield b"test:\xff"
+
+
+async def test_reconciler_merges_requests_and_retries(tmp_path: Path) -> None:
+    path = tmp_path / "pmr.toml"
+    path.write_text(f"{CONFIG}\n[backoff]\ninitial = 0.001\nmaximum = 0.001\n")
+    settings = load_settings(path)
+    dirty: CoalescingBuffer[str, TargetSet] = CoalescingBuffer(merge=merge_targets)
+    client = FlakyScanClient()
+    reconciler = Reconciler(settings, client, dirty)  # type: ignore[arg-type]
+    reconciler.request_for("a")
+    reconciler.request_for("b")
+    task = asyncio.create_task(reconciler.run())
+
+    async with asyncio.timeout(1):
+        while not reconciler.reconciled:  # ruff: ignore[async-busy-wait]
+            await asyncio.sleep(0.001)
+
+    task.cancel()
+    assert client.calls == 2
+    assert reconciler.reconciled == 1
+    assert dirty.take(10) == [("test:1", frozenset({"a", "b"}))]
 
 
 def test_load_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

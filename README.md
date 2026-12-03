@@ -572,7 +572,8 @@ wrong passwords, which must stay isolated and never appear in logs.
 | [`cli.py`](src/redis_pmr/cli.py) | click entry point, `--check`, signal handling |
 | [`config.py`](src/redis_pmr/config.py) | pydantic-settings models, TOML and environment loading |
 | [`app.py`](src/redis_pmr/app.py) | `Replicator` wiring, graceful shutdown, stats |
-| [`source.py`](src/redis_pmr/source.py) | Keyspace notification listener, reconnects, SCAN reconciles |
+| [`source.py`](src/redis_pmr/source.py) | Keyspace notification listener, reconnects |
+| [`reconcile.py`](src/redis_pmr/reconcile.py) | `Reconciler`: merged, retried SCAN resyncs of all or one target |
 | [`fetcher.py`](src/redis_pmr/fetcher.py) | Batched atomic `DUMP` + `PEXPIRETIME` snapshots, fan-out |
 | [`target.py`](src/redis_pmr/target.py) | Per-node buffer, connection, self/version checks, `RESTORE`/`DEL` |
 | [`buffer.py`](src/redis_pmr/buffer.py) | Bounded coalescing buffer |

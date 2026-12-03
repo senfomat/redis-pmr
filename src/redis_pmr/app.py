@@ -9,6 +9,7 @@ from redis_pmr.clients import create_client
 from redis_pmr.config import Settings
 from redis_pmr.fetcher import Mutation, SnapshotFetcher
 from redis_pmr.identity import LocalIdentity, remote_nodes
+from redis_pmr.reconcile import Reconciler
 from redis_pmr.source import SourceListener
 from redis_pmr.target import TargetReplicator, TargetState
 
@@ -29,13 +30,12 @@ class Replicator:
             merge=merge_targets
         )
         self._data_client = create_client(settings.local, settings, retry=True)
+        self.reconciler = Reconciler(settings, self._data_client, self.dirty)
         self.source = SourceListener(
-            settings, self._data_client, self.dirty, self.identity
+            settings, self.dirty, self.identity, self.reconciler.request
         )
         self.targets = [
-            TargetReplicator(
-                node, settings, self.identity, self.source.request_target_reconcile
-            )
+            TargetReplicator(node, settings, self.identity, self.reconciler.request_for)
             for node in remote_nodes(settings.nodes, settings.node)
         ]
         self.fetcher = SnapshotFetcher(
@@ -83,7 +83,7 @@ class Replicator:
             async with asyncio.TaskGroup() as group:
                 producers = [
                     group.create_task(self.source.run(), name="source"),
-                    group.create_task(self.source.run_reconciles(), name="reconcile"),
+                    group.create_task(self.reconciler.run(), name="reconcile"),
                 ]
                 workers = [
                     group.create_task(self.fetcher.run(), name="fetcher"),
@@ -130,7 +130,7 @@ class Replicator:
             for target in self.targets
         )
         return (
-            f"events={self.source.events} reconciled={self.source.reconciled} "
+            f"events={self.source.events} reconciled={self.reconciler.reconciled} "
             f"dirty={len(self.dirty)} snapshots={self.fetcher.snapshots} "
             f"echoes={self.fetcher.echoes} {targets}"
         )

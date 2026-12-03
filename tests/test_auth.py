@@ -126,7 +126,7 @@ async def test_readme_acl_user(
         await eventually(lambda: _get(admins["b"], "test:acl-gap"), b"found", 10)
 
         async def reconciled() -> bool:
-            return mesh["a"].source.reconciled > 0
+            return mesh["a"].reconciler.reconciled > 0
 
         await eventually(reconciled, expected=True)
 

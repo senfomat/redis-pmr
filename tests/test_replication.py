@@ -224,7 +224,7 @@ async def test_reconcile_skips_non_utf8_keys(
     await clients["a"].set("test:text", "ok")
     await eventually(get_probe(clients["b"], "test:text"), b"ok")
 
-    assert await mesh["a"].source.reconcile(None) == 1
+    assert await mesh["a"].reconciler.scan(None) == 1
     assert await clients["b"].get("test:�") is None
 
 
@@ -238,7 +238,7 @@ async def test_reconcile_after_pubsub_drop(
     await eventually(get_probe(clients["b"], "test:gap"), b"found", timeout=10)
 
     async def reconciled() -> bool:
-        return mesh["a"].source.reconciled > 0
+        return mesh["a"].reconciler.reconciled > 0
 
     await eventually(reconciled, expected=True)
 

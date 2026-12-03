@@ -2,13 +2,14 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
 
 from redis.asyncio import Redis
 from redis.asyncio.keyspace_notifications import AsyncKeyspaceNotifications
 from redis.exceptions import RedisError
 
 from redis_pmr.backoff import ExponentialBackoff
-from redis_pmr.buffer import CoalescingBuffer, TargetSet, merge_targets
+from redis_pmr.buffer import CoalescingBuffer, TargetSet
 from redis_pmr.clients import client_db, create_client, redact_url
 from redis_pmr.config import Settings
 from redis_pmr.events import EventAction, classify
@@ -32,42 +33,32 @@ class SourceListener:
     Pub/Sub is fire-and-forget, so every reconnect means events may have been
     lost. The listener therefore never relies on redis-py's silent reconnect:
     it builds a fresh connection, re-runs the preflight, re-subscribes and
-    optionally reconciles the configured patterns via SCAN.
+    optionally requests a reconcile of the configured patterns.
     """
 
     def __init__(
         self,
         settings: Settings,
-        data_client: Redis,
         dirty: CoalescingBuffer[str, TargetSet],
         identity: LocalIdentity,
+        request_reconcile: Callable[[], None],
     ) -> None:
         """Create a listener.
 
         Args:
             settings: The configuration.
-            data_client: Client used for SCAN during reconciles.
             dirty: Receives the keys to replicate.
             identity: Updated with the local server's info on every connect.
+            request_reconcile: Asks for all targets to be resynced.
 
         """
         self._settings = settings
-        self._data_client = data_client
         self._dirty = dirty
         self._identity = identity
+        self._request_reconcile = request_reconcile
         self._backoff = ExponentialBackoff(settings.backoff)
-        self._reconcile_requests: asyncio.Queue[TargetSet] = asyncio.Queue()
         self._connected_once = False
         self.events = 0
-        self.reconciled = 0
-
-    def request_reconcile(self, targets: TargetSet = None) -> None:
-        """Ask for the pattern keys to be pushed again to *targets* (None = all)."""
-        self._reconcile_requests.put_nowait(targets)
-
-    def request_target_reconcile(self, target: str) -> None:
-        """Ask for the pattern keys to be pushed again to one target."""
-        self.request_reconcile(frozenset({target}))
 
     async def run(self) -> None:
         """Listen until cancelled, reconnecting on failures.
@@ -131,12 +122,12 @@ class SourceListener:
             # Subscribed first, so nothing is missed between scan and events.
             if self._connected_once:
                 if replication.reconcile_on_reconnect:
-                    self.request_reconcile()
+                    self._request_reconcile()
                 else:
                     logger.warning("reconnected; events in between are lost")
 
             elif replication.reconcile_on_start:
-                self.request_reconcile()
+                self._request_reconcile()
 
             self._connected_once = True
 
@@ -144,51 +135,3 @@ class SourceListener:
                 if classify(notification.event_type) is EventAction.SYNC:
                     self.events += 1
                     self._dirty.put(notification.key, None)
-
-    async def run_reconciles(self) -> None:
-        """Serve reconcile requests until cancelled."""
-        while True:
-            targets = await self._reconcile_requests.get()
-
-            while not self._reconcile_requests.empty():
-                targets = merge_targets(targets, self._reconcile_requests.get_nowait())
-
-            try:
-                count = await self.reconcile(targets)
-            except (RedisError, OSError) as error:
-                logger.warning("reconcile failed, retrying: %s", error)
-                self._reconcile_requests.put_nowait(targets)
-                await asyncio.sleep(self._settings.backoff.maximum)
-                continue
-
-            self.reconciled += count
-            logger.info(
-                "reconcile queued %d keys for %s",
-                count,
-                "all targets" if targets is None else ", ".join(sorted(targets)),
-            )
-
-    async def reconcile(self, targets: TargetSet) -> int:
-        """Mark every key matching the patterns as dirty for *targets*.
-
-        Returns:
-            The number of keys marked.
-
-        """
-        count = 0
-
-        for pattern in self._settings.replication.patterns:
-            async for key in self._data_client.scan_iter(
-                match=pattern, count=self._settings.replication.scan_count
-            ):
-                try:
-                    name = key.decode("utf-8")
-                except UnicodeDecodeError:
-                    # A replacement character would replicate a different key.
-                    logger.warning("reconcile skips non-UTF-8 key %r", key)
-                    continue
-
-                self._dirty.put(name, targets)
-                count += 1
-
-        return count
