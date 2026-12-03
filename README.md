@@ -574,8 +574,9 @@ wrong passwords, which must stay isolated and never appear in logs.
 | [`app.py`](src/redis_pmr/app.py) | `Replicator` wiring, graceful shutdown, stats |
 | [`source.py`](src/redis_pmr/source.py) | Keyspace notification listener, reconnects |
 | [`reconcile.py`](src/redis_pmr/reconcile.py) | `Reconciler`: merged, retried SCAN resyncs of all or one target |
-| [`fetcher.py`](src/redis_pmr/fetcher.py) | Batched atomic `DUMP` + `PEXPIRETIME` snapshots, fan-out |
-| [`target.py`](src/redis_pmr/target.py) | Per-node buffer, connection, self/version checks, `RESTORE`/`DEL` |
+| [`fetcher.py`](src/redis_pmr/fetcher.py) | Batches dirty keys, reads them via `mutation_io`, fan-out |
+| [`mutation_io.py`](src/redis_pmr/mutation_io.py) | `Mutation` transfer: atomic `DUMP` + `PEXPIRETIME` reads and `RESTORE`/`DEL` writes, including the echo-marker protocol |
+| [`target.py`](src/redis_pmr/target.py) | Per-node buffer, connection, applying verdicts from `preflight` |
 | [`buffer.py`](src/redis_pmr/buffer.py) | Bounded coalescing buffer |
 | [`preflight.py`](src/redis_pmr/preflight.py) | Version, RDB and notify-flag rules (`judge_local`, `judge_target`) shared by runtime and `--check` (`run_check`) |
 | [`identity.py`](src/redis_pmr/identity.py) | Local server identity (`run_id`) |
