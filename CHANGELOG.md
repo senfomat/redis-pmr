@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-05
+
+### Changed
+
+- `replication.reconcile_on_start` now defaults to `true`: every start pushes all matching keys to all nodes, which recovers buffers lost by a restart. Set it to `false` to restore the old behavior.
+
+### Documentation
+
+- Added a section on longer node outages to the README.
+
 ## [0.3.0] - 2026-12-05
 
 ### Changed
