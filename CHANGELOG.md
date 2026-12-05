@@ -3,6 +3,12 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.2] - 2026-12-05
+
+### Documentation
+
+- Added `config-minimal.example.toml` with only the required settings.
+
 ## [0.2.1] - 2026-12-03
 
 ### Changed
