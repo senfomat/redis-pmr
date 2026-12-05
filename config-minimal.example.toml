@@ -1,0 +1,29 @@
+# Minimal redis-pmr configuration – only the required values, everything else
+# uses its default (see config.example.toml for all options).
+#
+# Defaults worth knowing:
+#   - local Redis: redis://localhost:6379/0 (overridden below via Unix socket)
+#   - local node is detected automatically via run_id
+#   - credentials: none; set PMR_AUTH__PASSWORD per host if needed
+
+# [auth]
+# username = "pmr"
+# password = "set-via-PMR_AUTH__PASSWORD"
+
+[local]
+url = "unix:///run/redis/redis-server.sock?db=0"
+
+[replication]
+patterns = ["session:*", "lock:*"]
+
+[[nodes]]
+name = "node-a"
+url = "redis://node-a:6379/0"
+
+[[nodes]]
+name = "node-b"
+url = "redis://node-b:6379/0"
+
+[[nodes]]
+name = "node-c"
+url = "redis://node-c:6379/0"
