@@ -135,7 +135,7 @@ class ReplicationConfig(_Model):
     patterns: list[str] = Field(min_length=1)
     batch_size: PositiveInt = 256
     max_pending_per_target: PositiveInt = 100_000
-    reconcile_on_start: bool = False
+    reconcile_on_start: bool = True
     reconcile_on_reconnect: bool = True
     scan_count: PositiveInt = 1000
     shutdown_drain_timeout: NonNegativeFloat = 5.0

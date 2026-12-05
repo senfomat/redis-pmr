@@ -347,7 +347,7 @@ Default credentials for all servers (see [Authentication](#authentication)).
 | `patterns` | list of strings | **required** | Glob patterns (Redis `PSUBSCRIBE`/`SCAN MATCH` syntax) of keys to replicate. |
 | `batch_size` | int | `256` | Keys per `DUMP` and per `RESTORE` pipeline. |
 | `max_pending_per_target` | int | `100000` | Distinct keys buffered per target. When it is full, new keys are dropped and a reconcile for that target is scheduled once it has caught up (or reconnected). |
-| `reconcile_on_start` | bool | `false` | Push all keys matching the patterns once after the first connect. |
+| `reconcile_on_start` | bool | `true` | Push all keys matching the patterns once after the first connect. |
 | `reconcile_on_reconnect` | bool | `true` | Push all keys matching the patterns after the local Pub/Sub connection was re-established, because events during the gap are lost. |
 | `scan_count` | int | `1000` | `COUNT` hint for `SCAN` during reconciles. |
 | `shutdown_drain_timeout` | float | `5.0` | Seconds to wait for pending mutations on SIGTERM/SIGINT. |
@@ -489,10 +489,29 @@ the backlog is applied. If the buffer overflowed, the patterns are
 reconciled for that node. **Deletions** dropped from an overflowing buffer
 are not recovered by the reconcile.
 
-Restarting a node with an empty dataset doesn't refill it from the others.
-There is no full sync; only keys that change afterwards arrive. To seed a
-node, run any one instance with `reconcile_on_start = true` once, or copy the
-data beforehand.
+#### Longer outages (hours)
+
+There is no full sync, but the following mechanisms cover a node that is away
+for a few hours:
+
+| Situation | What happens |
+|---|---|
+| Fewer than `max_pending_per_target` distinct keys changed meanwhile | The buffers of the other nodes are applied when the node is back. |
+| More keys changed than the buffer holds | Excess mutations are dropped (`dropped` counter, warning in the log). Once the node is reachable and caught up, a reconcile for it re-pushes all keys matching the patterns. |
+| `redis-pmr` restarts on a sending node | Its in-memory buffer is lost. With `reconcile_on_start = true` (default) all keys are pushed to all nodes at startup. |
+| The local Pub/Sub connection of a node drops or its Redis restarts | With `reconcile_on_reconnect = true` (default) all keys are pushed again. |
+
+Not recovered: **deletions** that happened while the node was away and whose
+mutation was dropped or lost. They remain on the returning node until the key
+is rewritten or expires. For a 1–3 h outage, size `max_pending_per_target` to
+the number of keys changed in that time, and prefer TTLs on replicated keys.
+
+The node's own changes made during the outage are sent to the others after the
+reconnect. If both sides wrote the same key, the last applied write wins.
+
+A node that restarts with an empty dataset is refilled by the reconcile of the
+other nodes at their next start; to seed it right away, restart one other
+instance or copy the data beforehand.
 
 ### Adding or removing a node
 

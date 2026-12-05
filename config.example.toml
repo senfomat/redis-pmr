@@ -48,7 +48,7 @@ batch_size = 256
 # (a reconcile for that target runs once it has caught up).
 max_pending_per_target = 100_000
 # Push all keys matching the patterns once after startup.
-reconcile_on_start = false
+reconcile_on_start = true
 # Push all keys matching the patterns after a reconnect to the local server,
 # because Pub/Sub events during the outage are lost.
 reconcile_on_reconnect = true
