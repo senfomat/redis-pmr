@@ -70,7 +70,7 @@ async def _main(settings: Settings, *, check: bool) -> int:
 )
 @click.option("--check", is_flag=True, help="Only check all servers, then exit.")
 def main(*, config_path: Path, node: str | None, log_level: str, check: bool) -> None:
-    """Replicate selected Redis keys between multiple masters.
+    """Replicate selected Redis keys between multiple primaries.
 
     \f
 

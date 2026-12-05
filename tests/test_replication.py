@@ -71,7 +71,7 @@ async def test_string_with_ttl(clients: dict[str, Redis]) -> None:
 
 
 @pytest.mark.usefixtures("mesh")
-async def test_data_types_multi_master(clients: dict[str, Redis]) -> None:
+async def test_data_types_multi_primary(clients: dict[str, Redis]) -> None:
     await clients["b"].hset("test:h", mapping={"f1": "1", "f2": "2"})
     await clients["b"].rpush("test:l", "x", "y", "z")
     await clients["c"].zadd("test:z", {"m1": 1.0, "m2": 2.0})

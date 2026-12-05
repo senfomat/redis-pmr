@@ -1,11 +1,11 @@
-# redis-pmr – Redis Poor Man's Multi-Master Replication
+# redis-pmr – Redis Poor Man's Multi-Primary Replication
 
 `redis-pmr` replicates selected keys (glob patterns) between several
 independent Redis servers at **key level**, including TTLs, without any full
-sync. Every node is a master: a change on any node is propagated to all the
+sync. Every node is a primary: a change on any node is propagated to all the
 others.
 
-Projects that tried to bring multi-master replication to Redis (e.g. KeyDB)
+Projects that tried to bring multi-primary replication to Redis (e.g. KeyDB)
 are broken or abandoned. `redis-pmr` takes a deliberately simple approach
 instead: it listens to keyspace notifications and copies the affected keys
 with `DUMP`/`RESTORE`.
@@ -26,7 +26,7 @@ with `DUMP`/`RESTORE`.
 
 ## Features
 
-- **Multi-master, key level:** only keys matching your patterns are
+- **Multi-primary, key level:** only keys matching your patterns are
   replicated, in every direction, with no full sync.
 - **All data types:** strings, hashes, lists, sets, sorted sets, streams and
   module types are copied as opaque `DUMP` payloads.
@@ -393,7 +393,7 @@ At least one entry. List **all** nodes of the mesh, including the local one.
 ```
 Usage: redis-pmr [OPTIONS]
 
-  Replicate selected Redis keys between multiple masters.
+  Replicate selected Redis keys between multiple primaries.
 
 Options:
   -c, --config FILE               TOML configuration file (identical on all
@@ -423,7 +423,7 @@ through the complete setup:
 
 ```ini
 [Unit]
-Description=redis-pmr – Redis multi-master key replication
+Description=redis-pmr – Redis multi-primary key replication
 After=network-online.target redis-server.service
 Wants=network-online.target
 

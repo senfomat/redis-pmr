@@ -1,4 +1,4 @@
-"""redis-pmr: poor man's multi-master replication for selected Redis keys."""
+"""redis-pmr: poor man's multi-primary replication for selected Redis keys."""
 
 from importlib.metadata import version
 

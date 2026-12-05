@@ -3,6 +3,12 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Replaced the term "multi-master" with "multi-primary" in the docs, CLI help and package description.
+
 ## [0.2.2] - 2026-12-05
 
 ### Documentation

@@ -295,7 +295,7 @@ Create `/etc/systemd/system/redis-pmr.service`:
 
 ```ini
 [Unit]
-Description=redis-pmr – Redis multi-master key replication
+Description=redis-pmr – Redis multi-primary key replication
 After=network-online.target redis-server.service redis.service
 Wants=network-online.target
 
