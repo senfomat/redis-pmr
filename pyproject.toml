@@ -1,6 +1,6 @@
 [project]
 name = "redis-pmr"
-version = "0.2.2"
+version = "0.3.0"
 description = "Redis Poor-mans-replication"
 readme = "README.md"
 authors = [
